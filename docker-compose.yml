@@ -27,6 +27,7 @@ services:
     environment:
       DATABASE_URL: postgres://postgres:postgres@db:5432/logs
       PORT: "8080"
+      RETENTION_DAYS: "30"
     depends_on:
       db:
         condition: service_healthy

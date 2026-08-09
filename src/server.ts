@@ -3,6 +3,7 @@ import { config } from "./config";
 import { pool, isReady } from "./db/pool";
 import { runMigrations } from "./db/migrate";
 import { ensurePartitions } from "./db/partitions";
+import { startScheduler } from "./services/scheduler";
 import logsRouter from "./routes/logs";
 
 const app = express();
@@ -25,6 +26,9 @@ async function start() {
 
   console.log("ensuring partitions...");
   await ensurePartitions();
+
+  console.log("starting scheduler...");
+  startScheduler();
 
   const server = app.listen(config.port, () => {
     console.log(`log-service listening on :${config.port}`);
