@@ -3,6 +3,7 @@ import { config } from "./config";
 import { pool, isReady } from "./db/pool";
 import { runMigrations } from "./db/migrate";
 import { ensurePartitions } from "./db/partitions";
+import logsRouter from "./routes/logs";
 
 const app = express();
 app.use(express.json({ limit: "5mb" }));
@@ -15,6 +16,8 @@ app.get("/health", async (_req, res) => {
   }
   res.status(200).json({ status: "ok" });
 });
+
+app.use("/logs", logsRouter);
 
 async function start() {
   console.log("running migrations...");
