@@ -1,5 +1,7 @@
 import { Router, Request, Response } from "express";
 import { ingestLogs } from "../services/ingest";
+import { parseQueryParams, QueryValidationError } from "../validation/query";
+import { searchLogs } from "../services/search";
 
 const router = Router();
 
@@ -19,6 +21,20 @@ router.post("/", async (req: Request, res: Response) => {
   }
 
   res.status(200).json(result);
+});
+
+router.get("/", async (req: Request, res: Response) => {
+  try {
+    const filters = parseQueryParams(req.query as Record<string, unknown>);
+    const result = await searchLogs(filters);
+    res.status(200).json(result);
+  } catch (err) {
+    if (err instanceof QueryValidationError || (err as Error).message === "invalid cursor") {
+      res.status(400).json({ error: (err as Error).message });
+      return;
+    }
+    throw err;
+  }
 });
 
 export default router;
