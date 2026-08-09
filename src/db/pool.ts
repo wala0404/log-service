@@ -6,9 +6,9 @@ export const pool = new Pool({
   max: 10,
 });
 
-export async function checkDatabase(): Promise<boolean> {
+export async function isReady(): Promise<boolean> {
   try {
-    await pool.query("SELECT 1");
+    await pool.query("SELECT 1 FROM logs LIMIT 0");
     return true;
   } catch {
     return false;
