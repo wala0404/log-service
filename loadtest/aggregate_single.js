@@ -2,6 +2,8 @@ import http from "k6/http";
 import { check } from "k6";
 
 const BASE_URL = "http://localhost:8080";
+const SINCE = __ENV.SINCE || "2026-08-12T00:00:00Z";
+const UNTIL = __ENV.UNTIL || "2026-08-13T00:00:00Z";
 
 export const options = {
   vus: 1,
@@ -10,7 +12,7 @@ export const options = {
 
 export default function () {
   const res = http.get(
-    `${BASE_URL}/logs/aggregate?since=2026-08-09T00:00:00Z&until=2026-08-10T00:00:00Z&bucket=5m&group_by=service`,
+    `${BASE_URL}/logs/aggregate?since=${SINCE}&until=${UNTIL}&bucket=5m&group_by=service`,
     { timeout: "30s" }
   );
   check(res, {
