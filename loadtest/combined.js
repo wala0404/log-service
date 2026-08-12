@@ -1,7 +1,7 @@
 import http from "k6/http";
 import { check } from "k6";
 
-const BASE_URL = "http://localhost:18080";
+const BASE_URL = "http://localhost:8080";
 const BATCH_SIZE = 500;
 const LEVELS = ["debug", "info", "warn", "error"];
 const SERVICES = ["checkout", "auth", "gateway", "payment", "inventory"];
