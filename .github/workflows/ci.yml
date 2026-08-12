@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: TypeScript type check
+        run: npx tsc --noEmit
+
+      - name: Start services
+        run: docker compose up -d --build --wait
+        timeout-minutes: 3
+
+      - name: Wait for health
+        run: |
+          for i in $(seq 1 30); do
+            if curl -s http://localhost:8080/health | grep -q ok; then
+              echo "Service is healthy"
+              exit 0
+            fi
+            echo "Waiting... ($i)"
+            sleep 2
+          done
+          echo "Service failed to start"
+          exit 1
+
+      - name: Smoke test - POST /logs
+        run: |
+          RESPONSE=$(curl -s -w "\n%{http_code}" -X POST http://localhost:8080/logs \
+            -H "Content-Type: application/json" \
+            -d '{"logs":[{"timestamp":"2026-08-09T12:00:00Z","level":"info","service":"ci-test","message":"hello from CI","attributes":{"test":"true"}}]}')
+          CODE=$(echo "$RESPONSE" | tail -1)
+          BODY=$(echo "$RESPONSE" | head -1)
+          echo "Status: $CODE Body: $BODY"
+          [ "$CODE" = "200" ] || exit 1
+
+      - name: Smoke test - GET /logs
+        run: |
+          CODE=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:8080/logs?service=ci-test")
+          echo "GET /logs status: $CODE"
+          [ "$CODE" = "200" ] || exit 1
+
+      - name: Smoke test - GET /logs/aggregate
+        run: |
+          CODE=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:8080/logs/aggregate?since=2026-08-09T00:00:00Z&until=2026-08-10T00:00:00Z&bucket=1h")
+          echo "GET /logs/aggregate status: $CODE"
+          [ "$CODE" = "200" ] || exit 1
+
+      - name: Smoke test - invalid level returns 400
+        run: |
+          CODE=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:8080/logs?level=critical")
+          echo "Invalid level status: $CODE"
+          [ "$CODE" = "400" ] || exit 1
+
+      - name: Smoke test - invalid JSON returns 400
+        run: |
+          CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:8080/logs \
+            -H "Content-Type: application/json" -d '{bad json}')
+          echo "Invalid JSON status: $CODE"
+          [ "$CODE" = "400" ] || exit 1
+
+      - name: Stop services
+        if: always()
+        run: docker compose down
