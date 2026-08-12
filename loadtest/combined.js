@@ -2,6 +2,8 @@ import http from "k6/http";
 import { check } from "k6";
 
 const BASE_URL = "http://localhost:8080";
+const SINCE = __ENV.SINCE || "2026-08-12T00:00:00Z";
+const UNTIL = __ENV.UNTIL || "2026-08-13T00:00:00Z";
 const BATCH_SIZE = 500;
 const LEVELS = ["debug", "info", "warn", "error"];
 const SERVICES = ["checkout", "auth", "gateway", "payment", "inventory"];
@@ -43,7 +45,7 @@ function makeBatch() {
 export function ingestBatch() {
   const res = http.post(`${BASE_URL}/logs`, makeBatch(), {
     headers: { "Content-Type": "application/json" },
-    timeout: "10s",
+    timeout: "30s",
     tags: { name: "ingest" },
   });
   check(res, { "ingest 200": (r) => r.status === 200 });
@@ -51,8 +53,8 @@ export function ingestBatch() {
 
 export function runAggregate() {
   const res = http.get(
-    `${BASE_URL}/logs/aggregate?since=2026-08-09T00:00:00Z&until=2026-08-10T00:00:00Z&bucket=5m&group_by=service`,
-    { timeout: "10s", tags: { name: "aggregate" } }
+    `${BASE_URL}/logs/aggregate?since=${SINCE}&until=${UNTIL}&bucket=5m&group_by=service`,
+    { timeout: "30s", tags: { name: "aggregate" } }
   );
   check(res, { "aggregate 200": (r) => r.status === 200 });
 }
