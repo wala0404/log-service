@@ -5,6 +5,9 @@ import { runMigrations } from "./db/migrate";
 import { ensurePartitions } from "./db/partitions";
 import { startScheduler } from "./services/scheduler";
 import logsRouter from "./routes/logs";
+import { startRollupWorker } from "./services/rollupWorker";
+
+
 
 const app = express();
 app.use(express.json({ limit: "5mb" }));
@@ -29,6 +32,8 @@ async function start() {
 
   console.log("starting scheduler...");
   startScheduler();
+
+  startRollupWorker();
 
   const server = app.listen(config.port, () => {
     console.log(`log-service listening on :${config.port}`);

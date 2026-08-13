@@ -1,59 +1,60 @@
 import { PoolClient } from "pg";
 import { pool } from "../db/pool";
+import { enqueueRollupLogs } from "../services/rollupWorker";
 import { ValidLog } from "../validation/log";
 
-type RollupKey = string;
+const ensuredPartitions = new Set<string>();
 
-interface RollupRow {
-  bucketStart: Date;
-  service: string;
-  level: string;
-  count: number;
+function utcDateKey(date: Date): string {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(date.getUTCDate()).padStart(2, "0");
+  return `${y}_${m}_${d}`;
 }
 
-function bucketDate(date: Date, minutes: number): Date {
-  const bucket = new Date(date);
-  bucket.setUTCSeconds(0, 0);
-
-  const minute = bucket.getUTCMinutes();
-  bucket.setUTCMinutes(Math.floor(minute / minutes) * minutes);
-
-  return bucket;
+function utcDateLiteral(date: Date): string {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(date.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
-function buildRollups(logs: ValidLog[], bucketMinutes: number): RollupRow[] {
-  const map = new Map<RollupKey, RollupRow>();
+function nextUtcDay(date: Date): Date {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1));
+}
+
+async function ensurePartitionsForLogs(
+  client: PoolClient,
+  logs: ValidLog[]
+): Promise<void> {
+  const days = new Map<string, Date>();
 
   for (const log of logs) {
-    const bucketStart = bucketDate(log.ts, bucketMinutes);
-    const key = `${bucketStart.toISOString()}|${log.service}|${log.level}`;
-
-    const existing = map.get(key);
-    if (existing) {
-      existing.count += 1;
-    } else {
-      map.set(key, {
-        bucketStart,
-        service: log.service,
-        level: log.level,
-        count: 1,
-      });
+    const key = utcDateKey(log.ts);
+    if (!ensuredPartitions.has(key)) {
+      days.set(key, log.ts);
     }
   }
 
-  return [...map.values()].sort((a, b) => {
-    const timeDiff = a.bucketStart.getTime() - b.bucketStart.getTime();
-    if (timeDiff !== 0) return timeDiff;
+  for (const [key, date] of days) {
+    if (ensuredPartitions.has(key)) continue;
 
-    const serviceDiff = a.service.localeCompare(b.service);
-    if (serviceDiff !== 0) return serviceDiff;
+    const tableName = `logs_${key}`;
+    const start = utcDateLiteral(date);
+    const end = utcDateLiteral(nextUtcDay(date));
 
-    return a.level.localeCompare(b.level);
-  });
-}
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+      `partition:${tableName}`,
+    ]);
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS ${tableName}
+      PARTITION OF logs
+      FOR VALUES FROM ('${start}') TO ('${end}')
+    `);
+
+    ensuredPartitions.add(key);
+  }
 }
 
 function isRetryablePgError(err: unknown): boolean {
@@ -61,30 +62,8 @@ function isRetryablePgError(err: unknown): boolean {
   return code === "40P01" || code === "40001";
 }
 
-async function upsertRollups(
-  client: PoolClient,
-  tableName: "log_rollups_1m" | "log_rollups_5m",
-  rollups: RollupRow[]
-): Promise<void> {
-  if (rollups.length === 0) return;
-
-  await client.query(
-    `INSERT INTO ${tableName} (bucket_start, service, level, count)
-     SELECT * FROM unnest(
-       $1::timestamptz[],
-       $2::text[],
-       $3::text[],
-       $4::bigint[]
-     )
-     ON CONFLICT (bucket_start, service, level)
-     DO UPDATE SET count = ${tableName}.count + EXCLUDED.count`,
-    [
-      rollups.map((r) => r.bucketStart),
-      rollups.map((r) => r.service),
-      rollups.map((r) => r.level),
-      rollups.map((r) => r.count),
-    ]
-  );
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function insertLogsOnce(logs: ValidLog[]): Promise<void> {
@@ -94,6 +73,8 @@ async function insertLogsOnce(logs: ValidLog[]): Promise<void> {
 
   try {
     await client.query("BEGIN");
+
+    await ensurePartitionsForLogs(client, logs);
 
     const timestamps: Date[] = [];
     const levels: string[] = [];
@@ -121,10 +102,11 @@ async function insertLogsOnce(logs: ValidLog[]): Promise<void> {
       [timestamps, levels, services, messages, attributes]
     );
 
-    await upsertRollups(client, "log_rollups_1m", buildRollups(logs, 1));
-    await upsertRollups(client, "log_rollups_5m", buildRollups(logs, 5));
-
     await client.query("COMMIT");
+
+    // Do not block ingestion on rollup writes.
+    // Rollups are updated by the background worker.
+    enqueueRollupLogs(logs);
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;
