@@ -1,6 +1,10 @@
 import http from "k6/http";
 import { check } from "k6";
+import { Trend } from "k6/metrics";
 
+
+const aggregateDuration = new Trend("aggregate_duration", true);
+const ingestDuration = new Trend("ingest_duration", true);
 const BASE_URL = "http://localhost:8080";
 const SINCE = __ENV.SINCE || "2026-08-12T00:00:00Z";
 const UNTIL = __ENV.UNTIL || "2026-08-13T00:00:00Z";
@@ -48,6 +52,7 @@ export function ingestBatch() {
     timeout: "30s",
     tags: { name: "ingest" },
   });
+  ingestDuration.add(res.timings.duration);
   check(res, { "ingest 200": (r) => r.status === 200 });
 }
 
@@ -56,5 +61,7 @@ export function runAggregate() {
     `${BASE_URL}/logs/aggregate?since=${SINCE}&until=${UNTIL}&bucket=5m&group_by=service`,
     { timeout: "30s", tags: { name: "aggregate" } }
   );
+
+  aggregateDuration.add(res.timings.duration);
   check(res, { "aggregate 200": (r) => r.status === 200 });
 }
