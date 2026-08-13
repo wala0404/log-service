@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Log Service Dashboard</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #0f172a;
+      color: #e5e7eb;
+    }
+
+    header {
+      padding: 24px;
+      background: #111827;
+      border-bottom: 1px solid #334155;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 28px;
+    }
+
+    .subtitle {
+      color: #94a3b8;
+    }
+
+    main {
+      padding: 24px;
+      display: grid;
+      gap: 20px;
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+    }
+
+    .card, section {
+      background: #111827;
+      border: 1px solid #334155;
+      border-radius: 14px;
+      padding: 18px;
+      box-shadow: 0 10px 24px rgba(0,0,0,0.25);
+    }
+
+    .label {
+      color: #94a3b8;
+      font-size: 13px;
+    }
+
+    .value {
+      font-size: 24px;
+      font-weight: bold;
+      margin-top: 8px;
+    }
+
+    .ok { color: #22c55e; }
+    .bad { color: #ef4444; }
+
+    .filters {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    input, select, button {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      background: #020617;
+      color: #e5e7eb;
+    }
+
+    button {
+      cursor: pointer;
+      font-weight: bold;
+      background: #2563eb;
+      border-color: #2563eb;
+    }
+
+    button:hover {
+      background: #1d4ed8;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      font-size: 14px;
+    }
+
+    th, td {
+      padding: 10px;
+      border-bottom: 1px solid #334155;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      color: #93c5fd;
+    }
+
+    pre {
+      background: #020617;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 12px;
+      overflow: auto;
+      max-height: 240px;
+    }
+
+    .row {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .row button {
+      max-width: 220px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Log Service Dashboard</h1>
+    <div class="subtitle">Demo UI for health, ingestion, querying, and aggregation</div>
+  </header>
+
+  <main>
+    <div class="cards">
+      <div class="card">
+        <div class="label">Service Health</div>
+        <div id="health" class="value">Checking...</div>
+      </div>
+      <div class="card">
+        <div class="label">Last Logs Loaded</div>
+        <div id="logCount" class="value">0</div>
+      </div>
+      <div class="card">
+        <div class="label">Aggregate Buckets</div>
+        <div id="bucketCount" class="value">0</div>
+      </div>
+    </div>
+
+    <section>
+      <h2>Demo Ingestion</h2>
+      <p class="subtitle">Insert a sample log using POST /logs.</p>
+      <div class="row">
+        <button onclick="sendDemoLog()">Send Demo Log</button>
+        <button onclick="refreshAll()">Refresh Dashboard</button>
+      </div>
+      <pre id="ingestResult">No request yet.</pre>
+    </section>
+
+    <section>
+      <h2>Query Logs</h2>
+      <div class="filters">
+        <input id="service" placeholder="service, e.g. checkout" />
+        <select id="level">
+          <option value="">any level</option>
+          <option value="debug">debug</option>
+          <option value="info">info</option>
+          <option value="warn">warn</option>
+          <option value="error">error</option>
+        </select>
+        <input id="q" placeholder="message contains..." />
+        <input id="attrKey" placeholder="attr key, e.g. region" />
+        <input id="attrVal" placeholder="attr value, e.g. eu-west" />
+        <input id="limit" type="number" value="10" min="1" max="1000" />
+      </div>
+      <button onclick="loadLogs()">Load Logs</button>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Timestamp</th>
+            <th>Level</th>
+            <th>Service</th>
+            <th>Message</th>
+            <th>Attributes</th>
+          </tr>
+        </thead>
+        <tbody id="logsTable"></tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Aggregate Logs</h2>
+      <div class="filters">
+        <input id="since" />
+        <input id="until" />
+        <select id="bucket">
+          <option value="1m">1m</option>
+          <option value="5m" selected>5m</option>
+          <option value="1h">1h</option>
+          <option value="1d">1d</option>
+        </select>
+        <select id="groupBy">
+          <option value="service" selected>group by service</option>
+          <option value="level">group by level</option>
+          <option value="">no group</option>
+        </select>
+      </div>
+      <button onclick="loadAggregate()">Load Aggregate</button>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Bucket Start</th>
+            <th>Group</th>
+            <th>Count</th>
+          </tr>
+        </thead>
+        <tbody id="aggregateTable"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script>
+    function todayUtcRange() {
+      const now = new Date();
+      const y = now.getUTCFullYear();
+      const m = String(now.getUTCMonth() + 1).padStart(2, "0");
+      const d = String(now.getUTCDate()).padStart(2, "0");
+
+      const start = `${y}-${m}-${d}T00:00:00Z`;
+      const endDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+      const ey = endDate.getUTCFullYear();
+      const em = String(endDate.getUTCMonth() + 1).padStart(2, "0");
+      const ed = String(endDate.getUTCDate()).padStart(2, "0");
+
+      return { start, end: `${ey}-${em}-${ed}T00:00:00Z` };
+    }
+
+    function setDefaultDates() {
+      const range = todayUtcRange();
+      document.getElementById("since").value = range.start;
+      document.getElementById("until").value = range.end;
+    }
+
+    function buildQueryParams(includeAggregateFields = false) {
+      const params = new URLSearchParams();
+
+      const service = document.getElementById("service").value.trim();
+      const level = document.getElementById("level").value;
+      const q = document.getElementById("q").value.trim();
+      const attrKey = document.getElementById("attrKey").value.trim();
+      const attrVal = document.getElementById("attrVal").value.trim();
+
+      if (service) params.set("service", service);
+      if (level) params.set("level", level);
+      if (q) params.set("q", q);
+      if (attrKey && attrVal) params.set(`attr.${attrKey}`, attrVal);
+
+      if (includeAggregateFields) {
+        params.set("since", document.getElementById("since").value);
+        params.set("until", document.getElementById("until").value);
+        params.set("bucket", document.getElementById("bucket").value);
+
+        const groupBy = document.getElementById("groupBy").value;
+        if (groupBy) params.set("group_by", groupBy);
+      } else {
+        params.set("limit", document.getElementById("limit").value || "10");
+      }
+
+      return params;
+    }
+
+    async function checkHealth() {
+      const el = document.getElementById("health");
+      try {
+        const res = await fetch("/health");
+        if (res.ok) {
+          el.textContent = "OK";
+          el.className = "value ok";
+        } else {
+          el.textContent = "Unhealthy";
+          el.className = "value bad";
+        }
+      } catch {
+        el.textContent = "Offline";
+        el.className = "value bad";
+      }
+    }
+
+    async function sendDemoLog() {
+      const payload = {
+        logs: [
+          {
+            timestamp: new Date().toISOString(),
+            level: "info",
+            service: "dashboard-demo",
+            message: "hello from dashboard",
+            attributes: {
+              region: "eu-west",
+              source: "dashboard"
+            }
+          }
+        ]
+      };
+
+      const res = await fetch("/logs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+
+      const body = await res.json();
+      document.getElementById("ingestResult").textContent =
+        JSON.stringify(body, null, 2);
+
+      await refreshAll();
+    }
+
+    async function loadLogs() {
+      const params = buildQueryParams(false);
+      const res = await fetch(`/logs?${params.toString()}`);
+      const body = await res.json();
+
+      document.getElementById("logCount").textContent = body.logs?.length ?? 0;
+
+      const table = document.getElementById("logsTable");
+      table.innerHTML = "";
+
+      for (const log of body.logs || []) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${log.timestamp}</td>
+          <td>${log.level}</td>
+          <td>${log.service}</td>
+          <td>${log.message}</td>
+          <td><pre>${JSON.stringify(log.attributes, null, 2)}</pre></td>
+        `;
+        table.appendChild(tr);
+      }
+    }
+
+    async function loadAggregate() {
+      const params = buildQueryParams(true);
+      const res = await fetch(`/logs/aggregate?${params.toString()}`);
+      const body = await res.json();
+
+      const buckets = body.buckets || [];
+      document.getElementById("bucketCount").textContent = buckets.length;
+
+      const table = document.getElementById("aggregateTable");
+      table.innerHTML = "";
+
+      for (const bucket of buckets.slice(0, 100)) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${bucket.start}</td>
+          <td>${bucket.group ?? "null"}</td>
+          <td>${bucket.count}</td>
+        `;
+        table.appendChild(tr);
+      }
+    }
+
+    async function refreshAll() {
+      await checkHealth();
+      await loadLogs();
+      await loadAggregate();
+    }
+
+    setDefaultDates();
+    refreshAll();
+    setInterval(checkHealth, 5000);
+  </script>
+</body>
+</html>

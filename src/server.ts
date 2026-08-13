@@ -12,6 +12,9 @@ import { startRollupWorker } from "./services/rollupWorker";
 const app = express();
 app.use(express.json({ limit: "5mb" }));
 
+
+app.use("/dashboard", express.static("public"));
+
 app.get("/health", async (_req, res) => {
   const ready = await isReady();
   if (!ready) {
