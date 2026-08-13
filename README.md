@@ -355,3 +355,20 @@ curl http://localhost:8080/health
 Check raw logs and rollups:
 
 docker exec -it log-service-db-1 psql -U postgres -d logs -c "SELECT (SELECT count(*) FROM logs) AS logs, (SELECT COALESCE(SUM(count),0) FROM log_rollups_1m) AS rolled_1m, (SELECT COALESCE(SUM(count),0) FROM log_rollups_5m) AS rolled_5m;"
+
+## Dashboard
+
+A simple optional demo dashboard is available at:
+
+http://localhost:8080/dashboard/
+
+The dashboard is enabled by default and is additive only. It does not change or replace any required API endpoint.
+
+It can be used during the demo to:
+
+- Check service health
+- Send a sample log using POST /logs
+- Query logs using GET /logs
+- View aggregate buckets using GET /logs/aggregate
+
+This feature was added as a stretch goal to make the project easier to demonstrate. The required API contract still works normally without using the dashboard.
