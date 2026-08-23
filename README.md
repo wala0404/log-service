@@ -39,6 +39,7 @@ Environment variables:
 - PORT: default 8080
 - DATABASE_URL: PostgreSQL connection string
 - RETENTION_DAYS: default 30
+- PG_POOL_MAX: PostgreSQL connection pool size, default 30
 
 ## API Documentation
 
@@ -335,7 +336,7 @@ No authentication, API keys, multi-tenancy, or rate limiting are implemented or 
 - Rollups are eventually consistent because they are updated asynchronously.
 - Aggregation with q or attr.<key> falls back to raw logs.
 - The rollup worker is in-process. A production version could use a durable queue or checkpointing.
-- No dashboard, live tail, alerting, authentication, or multi-tenancy is implemented.
+- No live tail, alerting, authentication, or multi-tenancy is implemented.
 - CPU and memory usage were not recorded separately beyond Docker Compose resource limits.
 
 ## Useful Commands
