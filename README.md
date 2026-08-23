@@ -41,6 +41,34 @@ Environment variables:
 - RETENTION_DAYS: default 30
 - PG_POOL_MAX: PostgreSQL connection pool size, default 30
 
+## System Flow
+
+The service follows this flow:
+
+```text
+Client / Dashboard / Load Generator
+        ↓
+Express TypeScript API
+        ↓
+Validation + Query Builders
+        ↓
+PostgreSQL raw logs table
+        ↓
+Async Rollup Worker
+        ↓
+log_rollups_1m / log_rollups_5m
+        ↓
+Fast aggregation
+```
+
+For ingestion, clients send logs to `POST /logs`. The API validates each log, accepts valid entries, rejects invalid entries with reasons, and writes valid logs to the raw `logs` table in PostgreSQL.
+
+The `logs` table is the source of truth. It stores the original log records and is used by `GET /logs` for normal querying and filtering.
+
+After raw logs are committed, an async rollup worker updates pre-aggregated rollup tables. This keeps the request path fast because `POST /logs` does not wait for expensive aggregation work.
+
+For aggregation, `GET /logs/aggregate` uses rollup tables when possible. This avoids scanning millions of raw log rows for common aggregation queries.
+
 ## API Documentation
 
 ### GET /health
