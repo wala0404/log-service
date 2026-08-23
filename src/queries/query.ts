@@ -41,8 +41,13 @@ export function buildLogQuery(f: QueryFilters): BuiltQuery {
     values.push(`%${f.q}%`);
   }
   for (const [key, val] of Object.entries(f.attrs)) {
-    where.push(`attributes ->> $${p++} = $${p++}`);
-    values.push(key, val);
+    if (key === "region" || key === "user_id" || key === "request_id") {
+      where.push(`attributes ->> '${key}' = $${p++}`);
+      values.push(val);
+    } else {
+      where.push(`attributes ->> $${p++} = $${p++}`);
+      values.push(key, val);
+    }
   }
   if (f.cursorTs && f.cursorId) {
     where.push(`(ts, id) < ($${p++}, $${p++})`);
